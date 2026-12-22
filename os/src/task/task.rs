@@ -1,8 +1,9 @@
 //! Types related to task management
 use super::TaskContext;
-use crate::config::TRAP_CONTEXT_BASE;
+use crate::config::{MAX_SYSCALL_NUM, TRAP_CONTEXT_BASE};
 use crate::mm::{
-    kernel_stack_position, MapPermission, MemorySet, PhysPageNum, VirtAddr, KERNEL_SPACE,
+    kernel_stack_position, MapPermission, MemorySet, PhysPageNum, PTEFlags, VirtAddr,
+    KERNEL_SPACE,
 };
 use crate::trap::{trap_handler, TrapContext};
 
@@ -28,6 +29,9 @@ pub struct TaskControlBlock {
 
     /// Program break
     pub program_brk: usize,
+
+    /// Per-task syscall call counts
+    pub syscall_count: [usize; MAX_SYSCALL_NUM],
 }
 
 impl TaskControlBlock {
@@ -38,6 +42,38 @@ impl TaskControlBlock {
     /// get the user token
     pub fn get_user_token(&self) -> usize {
         self.memory_set.token()
+    }
+
+    /// Read a byte from the task's user address space if it is mapped,
+    /// readable and accessible in user mode.
+    pub fn read_user_byte(&self, addr: usize) -> Option<u8> {
+        let va = VirtAddr::from(addr);
+        let pte = self.memory_set.translate(va.floor())?;
+        if !pte.is_valid()
+            || !pte.readable()
+            || (pte.flags() & PTEFlags::U) == PTEFlags::empty()
+        {
+            return None;
+        }
+        Some(pte.ppn().get_bytes_array()[va.page_offset()])
+    }
+
+    /// Write a byte to the task's user address space if it is mapped,
+    /// writable and accessible in user mode.
+    pub fn write_user_byte(&mut self, addr: usize, data: u8) -> bool {
+        let va = VirtAddr::from(addr);
+        let pte = match self.memory_set.translate(va.floor()) {
+            Some(pte) => pte,
+            None => return false,
+        };
+        if !pte.is_valid()
+            || !pte.writable()
+            || (pte.flags() & PTEFlags::U) == PTEFlags::empty()
+        {
+            return false;
+        }
+        pte.ppn().get_bytes_array()[va.page_offset()] = data;
+        true
     }
     /// Based on the elf info in program, build the contents of task in a new address space
     pub fn new(elf_data: &[u8], app_id: usize) -> Self {
@@ -63,6 +99,7 @@ impl TaskControlBlock {
             base_size: user_sp,
             heap_bottom: user_sp,
             program_brk: user_sp,
+            syscall_count: [0; MAX_SYSCALL_NUM],
         };
         // prepare TrapContext in user space
         let trap_cx = task_control_block.get_trap_cx();

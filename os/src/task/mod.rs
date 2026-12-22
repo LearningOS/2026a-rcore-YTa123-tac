@@ -15,6 +15,7 @@ mod switch;
 mod task;
 
 use crate::loader::{get_app_data, get_num_app};
+use crate::mm::{MapPermission, VirtAddr};
 use crate::sync::UPSafeCell;
 use crate::trap::TrapContext;
 use alloc::vec::Vec;
@@ -133,6 +134,56 @@ impl TaskManager {
         inner.tasks[cur].change_program_brk(size)
     }
 
+    /// Increment the syscall count for the current task.
+    fn add_syscall_count(&self, syscall_id: usize) {
+        let mut inner = self.inner.exclusive_access();
+        let cur = inner.current_task;
+        if syscall_id < inner.tasks[cur].syscall_count.len() {
+            inner.tasks[cur].syscall_count[syscall_id] += 1;
+        }
+    }
+
+    /// Get the syscall count for the current task.
+    fn get_syscall_count(&self, syscall_id: usize) -> usize {
+        let inner = self.inner.exclusive_access();
+        let cur = inner.current_task;
+        inner.tasks[cur]
+            .syscall_count
+            .get(syscall_id)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// Read a byte from the current task's user address space.
+    fn read_user_byte(&self, addr: usize) -> Option<u8> {
+        let inner = self.inner.exclusive_access();
+        let cur = inner.current_task;
+        inner.tasks[cur].read_user_byte(addr)
+    }
+
+    /// Write a byte to the current task's user address space.
+    fn write_user_byte(&self, addr: usize, data: u8) -> bool {
+        let mut inner = self.inner.exclusive_access();
+        let cur = inner.current_task;
+        inner.tasks[cur].write_user_byte(addr, data)
+    }
+
+    /// Map a user memory range in the current task's address space.
+    fn mmap_current(&self, start: VirtAddr, end: VirtAddr, permission: MapPermission) -> bool {
+        let mut inner = self.inner.exclusive_access();
+        let cur = inner.current_task;
+        inner.tasks[cur]
+            .memory_set
+            .mmap(start, end, permission)
+    }
+
+    /// Unmap a user memory range in the current task's address space.
+    fn munmap_current(&self, start: VirtAddr, end: VirtAddr) -> bool {
+        let mut inner = self.inner.exclusive_access();
+        let cur = inner.current_task;
+        inner.tasks[cur].memory_set.munmap(start, end)
+    }
+
     /// Switch current `Running` task to the task we have found,
     /// or there is no `Ready` task and we can exit with all applications completed
     fn run_next_task(&self) {
@@ -201,4 +252,34 @@ pub fn current_trap_cx() -> &'static mut TrapContext {
 /// Change the current 'Running' task's program break
 pub fn change_program_brk(size: i32) -> Option<usize> {
     TASK_MANAGER.change_current_program_brk(size)
+}
+
+/// Increment the syscall count for the current task.
+pub fn add_syscall_count(syscall_id: usize) {
+    TASK_MANAGER.add_syscall_count(syscall_id);
+}
+
+/// Get the syscall count for the current task.
+pub fn get_syscall_count(syscall_id: usize) -> usize {
+    TASK_MANAGER.get_syscall_count(syscall_id)
+}
+
+/// Read a byte from the current task's user address space.
+pub fn read_user_byte(addr: usize) -> Option<u8> {
+    TASK_MANAGER.read_user_byte(addr)
+}
+
+/// Write a byte to the current task's user address space.
+pub fn write_user_byte(addr: usize, data: u8) -> bool {
+    TASK_MANAGER.write_user_byte(addr, data)
+}
+
+/// Map a user memory range in the current task's address space.
+pub fn mmap_current(start: VirtAddr, end: VirtAddr, permission: MapPermission) -> bool {
+    TASK_MANAGER.mmap_current(start, end, permission)
+}
+
+/// Unmap a user memory range in the current task's address space.
+pub fn munmap_current(start: VirtAddr, end: VirtAddr) -> bool {
+    TASK_MANAGER.munmap_current(start, end)
 }

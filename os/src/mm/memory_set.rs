@@ -262,6 +262,84 @@ impl MemorySet {
             false
         }
     }
+
+    /// Map a user range with fresh frames. Returns false if any page in the
+    /// range is already mapped.
+    pub fn mmap(
+        &mut self,
+        start_va: VirtAddr,
+        end_va: VirtAddr,
+        permission: MapPermission,
+    ) -> bool {
+        let start_vpn = start_va.floor();
+        let end_vpn = end_va.ceil();
+        if start_vpn > end_vpn {
+            return false;
+        }
+        if start_vpn == end_vpn {
+            return true;
+        }
+        for vpn in VPNRange::new(start_vpn, end_vpn) {
+            if let Some(pte) = self.page_table.translate(vpn) {
+                if pte.is_valid() {
+                    return false;
+                }
+            }
+        }
+        self.push(
+            MapArea::new(start_va, end_va, MapType::Framed, permission),
+            None,
+        );
+        true
+    }
+
+    /// Unmap a user range. Returns false if any page in the range is not
+    /// currently mapped.
+    pub fn munmap(&mut self, start_va: VirtAddr, end_va: VirtAddr) -> bool {
+        let start_vpn = start_va.floor();
+        let end_vpn = end_va.ceil();
+        if start_vpn > end_vpn {
+            return false;
+        }
+        if start_vpn == end_vpn {
+            return true;
+        }
+        for vpn in VPNRange::new(start_vpn, end_vpn) {
+            match self.page_table.translate(vpn) {
+                Some(pte) if pte.is_valid() => {}
+                _ => return false,
+            }
+        }
+
+        let mut remaining = Vec::new();
+        let mut areas = core::mem::take(&mut self.areas);
+        for mut area in areas.drain(..) {
+            let a_start = area.vpn_range.get_start();
+            let a_end = area.vpn_range.get_end();
+            if a_end <= start_vpn || a_start >= end_vpn {
+                remaining.push(area);
+                continue;
+            }
+            if start_vpn <= a_start && end_vpn >= a_end {
+                area.unmap(&mut self.page_table);
+                continue;
+            }
+            if start_vpn > a_start {
+                let rest = area.split_off(start_vpn);
+                remaining.push(area);
+                area = rest;
+            }
+            if end_vpn < a_end {
+                let rest = area.split_off(end_vpn);
+                area.unmap(&mut self.page_table);
+                remaining.push(rest);
+            } else {
+                area.unmap(&mut self.page_table);
+            }
+        }
+        self.areas = remaining;
+        true
+    }
 }
 /// map area structure, controls a contiguous piece of virtual memory
 pub struct MapArea {
@@ -333,6 +411,19 @@ impl MapArea {
             self.map_one(page_table, vpn)
         }
         self.vpn_range = VPNRange::new(self.vpn_range.get_start(), new_end);
+    }
+
+    /// Split this area at `at`, returning the suffix [at, end).
+    fn split_off(&mut self, at: VirtPageNum) -> MapArea {
+        let old_end = self.vpn_range.get_end();
+        let right = MapArea {
+            vpn_range: VPNRange::new(at, old_end),
+            data_frames: self.data_frames.split_off(&at),
+            map_type: self.map_type,
+            map_perm: self.map_perm,
+        };
+        self.vpn_range = VPNRange::new(self.vpn_range.get_start(), at);
+        right
     }
     /// data: start-aligned but maybe with shorter length
     /// assume that all frames were cleared before
