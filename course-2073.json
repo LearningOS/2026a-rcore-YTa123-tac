@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "courseId": 2073,
+  "repository": "LearningOS/2026a-rcore-YTa123-tac",
+  "user": "YTa123-tac",
+  "totalScore": 500,
+  "chapters": {
+    "ch3": {
+      "points": "7/7",
+      "score": 100,
+      "commit": "084dc1fc56ba91f8295f2b9a3053e6cdd3f97224"
+    }
+  },
+  "score": 100,
+  "upload": {
+    "status": "pending",
+    "runId": "51094270996",
+    "runAttempt": "1"
+  }
+}
