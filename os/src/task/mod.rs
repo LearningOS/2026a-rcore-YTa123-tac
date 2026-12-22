@@ -31,6 +31,11 @@ pub use task::{TaskControlBlock, TaskStatus};
 pub use context::TaskContext;
 pub use id::{kstack_alloc, pid_alloc, KernelStack, PidHandle};
 pub use manager::add_task;
+
+/// Big stride constant used by the stride scheduler.
+pub const BIG_STRIDE: u64 = 1 << 40;
+/// Default process priority.
+pub const DEFAULT_PRIORITY: usize = 16;
 pub use processor::{
     current_task, current_trap_cx, current_user_token, run_tasks, schedule, take_current_task,
     Processor,
