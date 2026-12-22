@@ -8,6 +8,8 @@ use alloc::{collections::VecDeque, sync::Arc};
 pub struct Semaphore {
     /// semaphore inner
     pub inner: UPSafeCell<SemaphoreInner>,
+    /// initial number of resources
+    total: usize,
 }
 
 pub struct SemaphoreInner {
@@ -26,7 +28,18 @@ impl Semaphore {
                     wait_queue: VecDeque::new(),
                 })
             },
+            total: res_count,
         }
+    }
+
+    /// Get the initial number of resources
+    pub fn total(&self) -> usize {
+        self.total
+    }
+
+    /// Get the current available count
+    pub fn count(&self) -> isize {
+        self.inner.exclusive_access().count
     }
 
     /// up operation of semaphore
